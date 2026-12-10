@@ -7,6 +7,7 @@
 #include "SkComposeShader.h"
 #include "SkTemplates.h"
 #include "SkXfermode.h"
+#include "n72_hwui.h"
 
 static void ThrowIAE_IfNull(JNIEnv* env, void* ptr) {
     if (NULL == ptr) {
@@ -43,6 +44,9 @@ static int Color_HSVToColor(JNIEnv* env, jobject, int alpha, jfloatArray hsvArra
 
 static void Shader_destructor(JNIEnv* env, jobject, SkShader* shader)
 {
+    if (shader) {
+        n72_hwui_unregister_shader(shader);
+    }
     shader->safeUnref();
 }
 
@@ -89,20 +93,31 @@ static SkShader* LinearGradient_create1(JNIEnv* env, jobject,
     const jint* colorValues = env->GetIntArrayElements(colorArray, NULL);
 
     SkAutoSTMalloc<8, SkScalar> storage(posArray ? count : 0);
+    SkAutoSTMalloc<8, float>    posFloatsStorage(posArray ? count : 0);
     SkScalar*                   pos = NULL;
+    float*                      posFloats = NULL;
     
     if (posArray) {
         AutoJavaFloatArray autoPos(env, posArray, count);
         const float* posValues = autoPos.ptr();
         pos = (SkScalar*)storage.get();
-        for (size_t i = 0; i < count; i++)
+        posFloats = (float*)posFloatsStorage.get();
+        for (size_t i = 0; i < count; i++) {
+            posFloats[i] = posValues[i];
             pos[i] = SkFloatToScalar(posValues[i]);
+        }
     }
 
     SkShader* shader = SkGradientShader::CreateLinear(pts,
                                 reinterpret_cast<const SkColor*>(colorValues),
                                 pos, count,
                                 static_cast<SkShader::TileMode>(tileMode));
+    if (shader != NULL) {
+        n72_hwui_register_linear_gradient(
+                shader, x0, y0, x1, y1,
+                reinterpret_cast<const uint32_t*>(colorValues),
+                posFloats, static_cast<int>(count), tileMode);
+    }
     env->ReleaseIntArrayElements(colorArray, const_cast<jint*>(colorValues),
                                  JNI_ABORT);
     ThrowIAE_IfNull(env, shader);
@@ -122,6 +137,11 @@ static SkShader* LinearGradient_create2(JNIEnv* env, jobject,
     colors[1] = color1;
 
     SkShader* s = SkGradientShader::CreateLinear(pts, colors, NULL, 2, (SkShader::TileMode)tileMode);
+    if (s != NULL) {
+        n72_hwui_register_linear_gradient(
+                s, x0, y0, x1, y1,
+                reinterpret_cast<const uint32_t*>(colors), NULL, 2, tileMode);
+    }
     ThrowIAE_IfNull(env, s);
     return s;
 }

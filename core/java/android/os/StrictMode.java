@@ -627,7 +627,8 @@ public final class StrictMode {
     public static boolean conditionallyEnableDebugLogging() {
         // For debug builds, log event loop stalls to dropbox for analysis.
         // Similar logic also appears in ActivityThread.java for system apps.
-        if ("user".equals(Build.TYPE)) {
+        if ("user".equals(Build.TYPE)
+                || SystemProperties.getBoolean("persist.sys.strictmode.disable", false)) {
             return false;
         }
         StrictMode.setThreadPolicyMask(

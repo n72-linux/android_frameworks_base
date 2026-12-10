@@ -1455,9 +1455,12 @@ public final class ViewRoot extends Handler implements ViewParent, ViewOpacityMa
                 if (mGL != null && canvas != null) {
                     final int vw = (int) (mWidth * appScale + 0.5f);
                     final int vh = (int) (mHeight * appScale + 0.5f);
-                    if (!mEgl.eglMakeCurrent(mEglDisplay, mEglSurface, mEglSurface, mEglContext)) {
-                        checkEglErrors();
-                        return;
+                    if (mEgl.eglGetCurrentContext() != mEglContext
+                            || mEgl.eglGetCurrentSurface(EGL10.EGL_DRAW) != mEglSurface) {
+                        if (!mEgl.eglMakeCurrent(mEglDisplay, mEglSurface, mEglSurface, mEglContext)) {
+                            checkEglErrors();
+                            return;
+                        }
                     }
                     if (canvas.getWidth() != vw || canvas.getHeight() != vh) {
                         canvas.setViewport(vw, vh);
