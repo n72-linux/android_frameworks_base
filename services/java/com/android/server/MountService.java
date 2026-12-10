@@ -588,7 +588,12 @@ class MountService extends IMountService.Stub
                         // FMT: <label> <mountpoint> <state>
                         int st = Integer.parseInt(tok[2]);
                         if (st == VolumeState.NoMedia) {
-                            state = Environment.MEDIA_REMOVED;
+                            // n72: treat writable /mnt/sdcard bind-mount as MEDIA_MOUNTED
+                            if ("/mnt/sdcard".equals(path) && new java.io.File(path).canWrite()) {
+                                state = Environment.MEDIA_MOUNTED;
+                            } else {
+                                state = Environment.MEDIA_REMOVED;
+                            }
                         } else if (st == VolumeState.Idle) {
                             state = Environment.MEDIA_UNMOUNTED;
                         } else if (st == VolumeState.Mounted) {

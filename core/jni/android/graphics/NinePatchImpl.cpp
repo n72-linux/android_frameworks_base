@@ -116,9 +116,12 @@ void NinePatch_Draw(SkCanvas* canvas, const SkRect& bounds,
         paint = &defaultPaint;
     }
     
-    // if our canvas is GL, draw this as a mesh, which will be faster than
-    // in parts (which is faster for raster)
-    if (canvas && canvas->getViewport(NULL)) {
+    // n72-hwui: SkNinePatch::DrawMesh strips leading 0 divs and inverts
+    // fixed vs. stretchable bands on 9-patches with xDivs[0]==0 or
+    // yDivs[0]==0 (e.g. popup_bottom_medium.9.png). Fall through to
+    // drawStretchyPatch, which emits batched drawBitmapRect/drawRect
+    // calls cleanly in libn72hwui.
+    if (false && canvas && canvas->getViewport(NULL)) {
         SkNinePatch::DrawMesh(canvas, bounds, bitmap,
                               chunk.xDivs, chunk.numXDivs,
                               chunk.yDivs, chunk.numYDivs,

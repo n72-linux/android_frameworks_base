@@ -344,75 +344,98 @@ public final class ViewRoot extends Handler implements ViewParent, ViewOpacityMa
     private void initializeGLInner() {
         final EGL10 egl = (EGL10) EGLContext.getEGL();
         mEgl = egl;
+        if (mSurface == null || !mSurface.isValid()) {
+            return;
+        }
 
-        /*
-         * Get to the default display.
-         */
         final EGLDisplay eglDisplay = egl.eglGetDisplay(EGL10.EGL_DEFAULT_DISPLAY);
+        if (eglDisplay == null || eglDisplay == EGL10.EGL_NO_DISPLAY) {
+            Log.w(TAG, "n72-hwui: eglGetDisplay failed");
+            return;
+        }
         mEglDisplay = eglDisplay;
 
-        /*
-         * We can now initialize EGL for that display
-         */
         int[] version = new int[2];
-        egl.eglInitialize(eglDisplay, version);
+        if (!egl.eglInitialize(eglDisplay, version)) {
+            Log.w(TAG, "n72-hwui: eglInitialize failed");
+            return;
+        }
 
-        /*
-         * Specify a configuration for our opengl session
-         * and grab the first configuration that matches is
-         */
+        final int alphaSize = PixelFormat.formatHasAlpha(mWindowAttributes.format) ? 8 : 0;
         final int[] configSpec = {
-                EGL10.EGL_RED_SIZE,      5,
-                EGL10.EGL_GREEN_SIZE,    6,
-                EGL10.EGL_BLUE_SIZE,     5,
+                EGL10.EGL_RED_SIZE,      8,
+                EGL10.EGL_GREEN_SIZE,    8,
+                EGL10.EGL_BLUE_SIZE,     8,
+                EGL10.EGL_ALPHA_SIZE,    alphaSize,
                 EGL10.EGL_DEPTH_SIZE,    0,
+                EGL10.EGL_STENCIL_SIZE,  0,
                 EGL10.EGL_NONE
         };
         final EGLConfig[] configs = new EGLConfig[1];
         final int[] num_config = new int[1];
-        egl.eglChooseConfig(eglDisplay, configSpec, configs, 1, num_config);
+        if (!egl.eglChooseConfig(eglDisplay, configSpec, configs, 1, num_config)
+                || num_config[0] <= 0 || configs[0] == null) {
+            Log.w(TAG, "n72-hwui: eglChooseConfig failed for alpha=" + alphaSize);
+            return;
+        }
         final EGLConfig config = configs[0];
 
-        /*
-         * Create an OpenGL ES context. This must be done only once, an
-         * OpenGL context is a somewhat heavy object.
-         */
         final EGLContext context = egl.eglCreateContext(eglDisplay, config,
                 EGL10.EGL_NO_CONTEXT, null);
+        if (context == null || context == EGL10.EGL_NO_CONTEXT) {
+            Log.w(TAG, "n72-hwui: eglCreateContext failed");
+            return;
+        }
         mEglContext = context;
 
-        /*
-         * Create an EGL surface we can render into.
-         */
-        final EGLSurface surface = egl.eglCreateWindowSurface(eglDisplay, config, mHolder, null);
+        final EGLSurface surface;
+        try {
+            surface = egl.eglCreateWindowSurface(eglDisplay, config, mHolder, null);
+        } catch (IllegalArgumentException e) {
+            Log.w(TAG, "n72-hwui: eglCreateWindowSurface invalid surface", e);
+            egl.eglDestroyContext(eglDisplay, context);
+            mEglContext = null;
+            return;
+        }
+        if (surface == null || surface == EGL10.EGL_NO_SURFACE) {
+            Log.w(TAG, "n72-hwui: eglCreateWindowSurface failed");
+            egl.eglDestroyContext(eglDisplay, context);
+            mEglContext = null;
+            return;
+        }
         mEglSurface = surface;
 
-        /*
-         * Before we can issue GL commands, we need to make sure
-         * the context is current and bound to a surface.
-         */
-        egl.eglMakeCurrent(eglDisplay, surface, surface, context);
+        if (!egl.eglMakeCurrent(eglDisplay, surface, surface, context)) {
+            Log.w(TAG, "n72-hwui: eglMakeCurrent failed");
+            egl.eglDestroySurface(eglDisplay, surface);
+            egl.eglDestroyContext(eglDisplay, context);
+            mEglSurface = null;
+            mEglContext = null;
+            return;
+        }
 
-        /*
-         * Get to the appropriate GL interface.
-         * This is simply done by casting the GL context to either
-         * GL10 or GL11.
-         */
         final GL11 gl = (GL11) context.getGL();
         mGL = gl;
         mGlCanvas = new Canvas(gl);
         mUseGL = true;
+        Log.i(TAG, "n72-hwui: GLES1.1 hardware UI enabled for "
+                + mWindowAttributes.getTitle() + " (alpha=" + alphaSize + ")");
     }
 
     private void destroyGL() {
-        // inform skia that the context is gone
+        // inform n72-hwui and skia that the context is gone
         nativeAbandonGlCaches();
 
-        mEgl.eglMakeCurrent(mEglDisplay, EGL10.EGL_NO_SURFACE,
-                EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT);
-        mEgl.eglDestroyContext(mEglDisplay, mEglContext);
-        mEgl.eglDestroySurface(mEglDisplay, mEglSurface);
-        mEgl.eglTerminate(mEglDisplay);
+        if (mEgl != null && mEglDisplay != null && mEglDisplay != EGL10.EGL_NO_DISPLAY) {
+            mEgl.eglMakeCurrent(mEglDisplay, EGL10.EGL_NO_SURFACE,
+                    EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT);
+            if (mEglContext != null && mEglContext != EGL10.EGL_NO_CONTEXT) {
+                mEgl.eglDestroyContext(mEglDisplay, mEglContext);
+            }
+            if (mEglSurface != null && mEglSurface != EGL10.EGL_NO_SURFACE) {
+                mEgl.eglDestroySurface(mEglDisplay, mEglSurface);
+            }
+        }
         mEglContext = null;
         mEglSurface = null;
         mEglDisplay = null;
@@ -920,8 +943,12 @@ public final class ViewRoot extends Handler implements ViewParent, ViewOpacityMa
                 insetsPending = computesInternalInsets
                         && (mFirst || viewVisibilityChanged);
 
-                if (mWindowAttributes.memoryType == WindowManager.LayoutParams.MEMORY_TYPE_GPU) {
-                    if (params == null) {
+                if (mWindowAttributes.memoryType == WindowManager.LayoutParams.MEMORY_TYPE_GPU
+                        || (SystemProperties.getBoolean("persist.sys.n72.hwui", true)
+                        && mSurfaceHolder == null
+                        && mWindowAttributes.type != WindowManager.LayoutParams.TYPE_WALLPAPER
+                        && mWindowAttributes.memoryType != WindowManager.LayoutParams.MEMORY_TYPE_PUSH_BUFFERS)) {
+                    if (mWindowAttributes.memoryType == WindowManager.LayoutParams.MEMORY_TYPE_GPU && params == null) {
                         params = mWindowAttributes;
                     }
                     mGlWanted = true;
@@ -1077,9 +1104,12 @@ public final class ViewRoot extends Handler implements ViewParent, ViewOpacityMa
                 }
             }
             
-            if (initialized) {
-                mGlCanvas.setViewport((int) (mWidth * appScale + 0.5f),
-                        (int) (mHeight * appScale + 0.5f));
+            if (mUseGL && mGlCanvas != null) {
+                final int glW = (int) (mWidth * appScale + 0.5f);
+                final int glH = (int) (mHeight * appScale + 0.5f);
+                if (initialized || mGlCanvas.getWidth() != glW || mGlCanvas.getHeight() != glH) {
+                    mGlCanvas.setViewport(glW, glH);
+                }
             }
 
             boolean focusChangedDueToTouchMode = ensureTouchModeLocally(
@@ -1415,14 +1445,30 @@ public final class ViewRoot extends Handler implements ViewParent, ViewOpacityMa
         }
         
         if (mUseGL) {
-            if (!dirty.isEmpty()) {
+            if (fullRedrawNeeded) {
+                mAttachInfo.mIgnoreDirtyState = true;
+                dirty.union(0, 0, (int) (mWidth * appScale + 0.5f),
+                        (int) (mHeight * appScale + 0.5f));
+            }
+            if (!dirty.isEmpty() || mIsAnimating) {
                 Canvas canvas = mGlCanvas;
                 if (mGL != null && canvas != null) {
+                    final int vw = (int) (mWidth * appScale + 0.5f);
+                    final int vh = (int) (mHeight * appScale + 0.5f);
+                    if (!mEgl.eglMakeCurrent(mEglDisplay, mEglSurface, mEglSurface, mEglContext)) {
+                        checkEglErrors();
+                        return;
+                    }
+                    if (canvas.getWidth() != vw || canvas.getHeight() != vh) {
+                        canvas.setViewport(vw, vh);
+                    }
                     mGL.glDisable(GL_SCISSOR_TEST);
                     mGL.glClearColor(0, 0, 0, 0);
                     mGL.glClear(GL_COLOR_BUFFER_BIT);
                     mGL.glEnable(GL_SCISSOR_TEST);
 
+                    dirty.setEmpty();
+                    mIsAnimating = false;
                     mAttachInfo.mDrawingTime = SystemClock.uptimeMillis();
                     mAttachInfo.mIgnoreDirtyState = true;
                     mView.mPrivateFlags |= View.DRAWN;
@@ -1445,6 +1491,7 @@ public final class ViewRoot extends Handler implements ViewParent, ViewOpacityMa
 
                     mAttachInfo.mIgnoreDirtyState = false;
 
+                    canvas.flushGL();
                     mEgl.eglSwapBuffers(mEglDisplay, mEglSurface);
                     checkEglErrors();
 
@@ -1974,8 +2021,10 @@ public final class ViewRoot extends Handler implements ViewParent, ViewOpacityMa
                     boolean inTouchMode = msg.arg2 != 0;
                     ensureTouchModeLocally(inTouchMode);
 
-                    if (mGlWanted) {
-                        checkEglErrors();
+                    if (mGlWanted && mSurface != null && mSurface.isValid()) {
+                        if (mEgl != null) {
+                            checkEglErrors();
+                        }
                         // we lost the gl context, so recreate it.
                         if (mGlWanted && !mUseGL) {
                             initializeGL();

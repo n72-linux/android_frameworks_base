@@ -21,6 +21,7 @@
 #include "SkCanvas.h"
 #include "SkDevice.h"
 #include "SkGLCanvas.h"
+#include "n72_hwui.h"
 #include "SkGraphics.h"
 #include "SkImageRef_GlobalPool.h"
 #include "SkPorterDuff.h"
@@ -61,11 +62,12 @@ public:
     }
     
     static SkCanvas* initGL(JNIEnv* env, jobject) {
-        return new SkGLCanvas;
+        return n72_hwui_create_canvas();
     }
     
     static void freeCaches(JNIEnv* env, jobject) {
         // these are called in no particular order
+        n72_hwui_free_caches();
         SkGLCanvas::DeleteAllTextures();
         SkImageRef_GlobalPool::SetRAMUsed(0);
         SkGraphics::SetFontCacheUsed(0);
@@ -84,7 +86,7 @@ public:
             Use the getViewport() call to find out if we're gl-based...
         */
         if (canvas->getViewport(NULL)) {
-            return true;
+            return false;
         }
         
         // normal technique, rely on the device's bitmap for the answer
@@ -94,18 +96,26 @@ public:
     static int getWidth(JNIEnv* env, jobject jcanvas) {
         NPE_CHECK_RETURN_ZERO(env, jcanvas);
         SkCanvas* canvas = GraphicsJNI::getNativeCanvas(env, jcanvas);
+        SkIPoint pt;
+        if (canvas->getViewport(&pt)) return pt.fX;
         return canvas->getDevice()->accessBitmap(false).width();
     }
     
     static int getHeight(JNIEnv* env, jobject jcanvas) {
         NPE_CHECK_RETURN_ZERO(env, jcanvas);
         SkCanvas* canvas = GraphicsJNI::getNativeCanvas(env, jcanvas);
+        SkIPoint pt;
+        if (canvas->getViewport(&pt)) return pt.fY;
         return canvas->getDevice()->accessBitmap(false).height();
     }
 
     static void setViewport(JNIEnv* env, jobject, SkCanvas* canvas,
                             int width, int height) {
         canvas->setViewport(width, height);
+    }
+
+    static void flushGL(JNIEnv*, jobject, SkCanvas* canvas) {
+        if (canvas) n72_hwui_flush_canvas(canvas);
     }
     
     static void setBitmap(JNIEnv* env, jobject, SkCanvas* canvas,
@@ -874,6 +884,7 @@ static JNINativeMethod gCanvasMethods[] = {
     {"getHeight","()I", (void*) SkCanvasGlue::getHeight},
     {"native_setBitmap","(II)V", (void*) SkCanvasGlue::setBitmap},
     {"nativeSetViewport", "(III)V", (void*) SkCanvasGlue::setViewport},
+    {"native_flushGL", "(I)V", (void*) SkCanvasGlue::flushGL},
     {"save","()I", (void*) SkCanvasGlue::saveAll},
     {"save","(I)I", (void*) SkCanvasGlue::save},
     {"native_saveLayer","(ILandroid/graphics/RectF;II)I",

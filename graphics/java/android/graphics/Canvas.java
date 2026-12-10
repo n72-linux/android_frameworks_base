@@ -167,6 +167,13 @@ public class Canvas {
         }
     }
 
+    /** @hide */
+    public void flushGL() {
+        if (mGL != null) {
+            native_flushGL(mNativeCanvas);
+        }
+    }
+
     /**
      * Return true if the device that the current layer draws into is opaque
      * (i.e. does not support per-pixel alpha).
@@ -1488,6 +1495,7 @@ public class Canvas {
     private static native int initGL();
     private static native void native_setBitmap(int nativeCanvas, int bitmap);
     private static native void nativeSetViewport(int nCanvas, int w, int h);
+    private static native void native_flushGL(int nCanvas);
     private static native int native_saveLayer(int nativeCanvas, RectF bounds,
                                                int paint, int layerFlags);
     private static native int native_saveLayer(int nativeCanvas, float l,

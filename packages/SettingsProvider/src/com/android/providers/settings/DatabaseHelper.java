@@ -1189,6 +1189,9 @@ public class DatabaseHelper extends SQLiteOpenHelper {
     
             loadBooleanSetting(stmt, Settings.Secure.MOUNT_UMS_NOTIFY_ENABLED,
                     R.bool.def_mount_ums_notify_enabled);
+
+            // n72: default DEVICE_PROVISIONED=1 (no SetupWizard)
+            loadSetting(stmt, Settings.Secure.DEVICE_PROVISIONED, 1);
         } finally {
             if (stmt != null) stmt.close();
         }

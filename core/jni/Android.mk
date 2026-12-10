@@ -198,6 +198,7 @@ LOCAL_C_INCLUDES += \
 	$(call include-path-for, libhardware_legacy)/hardware_legacy \
 	$(LOCAL_PATH)/../../include/ui \
 	$(LOCAL_PATH)/../../include/utils \
+	device/apple/n72/hwui \
 	external/skia/include/core \
 	external/skia/include/effects \
 	external/skia/include/images \
@@ -225,6 +226,7 @@ LOCAL_SHARED_LIBRARIES += \
 	libsurfaceflinger_client \
 	libcamera_client \
 	libskiagl \
+	libn72hwui \
 	libskia \
 	libsqlite \
 	libdvm \
