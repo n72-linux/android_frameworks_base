@@ -29,9 +29,12 @@
 
 #include <ui/egl/android_natives.h>
 
+#ifndef NUM_FRAME_BUFFERS
 #ifdef OMAP_ENHANCEMENT
-/* Define number of buffers */
 #define NUM_FRAME_BUFFERS	2
+#else
+#define NUM_FRAME_BUFFERS	3
+#endif
 #endif
 
 extern "C" EGLNativeWindowType android_createDisplaySurface(void);
@@ -86,7 +89,7 @@ private:
 #ifdef OMAP_ENHANCEMENT
     sp<NativeBuffer> buffers[NUM_FRAME_BUFFERS];
 #else
-    sp<NativeBuffer> buffers[2];
+    sp<NativeBuffer> buffers[NUM_FRAME_BUFFERS];
 #endif
     sp<NativeBuffer> front;
     

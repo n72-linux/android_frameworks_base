@@ -332,9 +332,17 @@ void DisplayHardware::flip(const Region& dirty) const
     
     mPageFlipCount++;
     eglSwapBuffers(dpy, surface);
-    // glFinish here prevents the impedence mismatch between software-rendered
-    // surfaceflinger surfaces in another thread. Shows no perf loss with vsync on.
-    glFinish();
+    {
+        static int sSfFinish = -1;
+        if (sSfFinish < 0) {
+            char prop[PROPERTY_VALUE_MAX] = "0";
+            property_get("debug.n72.sf_finish", prop, "0");
+            sSfFinish = (prop[0] == '1') ? 1 : 0;
+        }
+        if (sSfFinish) {
+            glFinish();
+        }
+    }
     checkEGLErrors("eglSwapBuffers");
 
     // for debugging
