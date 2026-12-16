@@ -423,8 +423,24 @@ public final class ViewRoot extends Handler implements ViewParent, ViewOpacityMa
     }
 
     private void destroyGL() {
-        // inform n72-hwui and skia that the context is gone
-        nativeAbandonGlCaches();
+        destroyGL(false);
+    }
+
+    private void destroyGL(boolean contextLost) {
+        boolean freedCurrent = false;
+        if (!contextLost && mEgl != null && mEglDisplay != null
+                && mEglDisplay != EGL10.EGL_NO_DISPLAY
+                && mEglContext != null && mEglContext != EGL10.EGL_NO_CONTEXT
+                && mEglSurface != null && mEglSurface != EGL10.EGL_NO_SURFACE) {
+            if (mEgl.eglMakeCurrent(mEglDisplay, mEglSurface, mEglSurface, mEglContext)) {
+                nativeFreeGlCaches();
+                freedCurrent = true;
+            }
+        }
+        if (!freedCurrent) {
+            // Only abandon process-wide caches on genuine context loss or makeCurrent failure
+            nativeAbandonGlCaches();
+        }
 
         if (mEgl != null && mEglDisplay != null && mEglDisplay != EGL10.EGL_NO_DISPLAY) {
             mEgl.eglMakeCurrent(mEglDisplay, EGL10.EGL_NO_SURFACE,
@@ -451,7 +467,7 @@ public final class ViewRoot extends Handler implements ViewParent, ViewOpacityMa
             if (err != EGL10.EGL_SUCCESS) {
                 // something bad has happened revert to
                 // normal rendering.
-                destroyGL();
+                destroyGL(err == EGL11.EGL_CONTEXT_LOST);
                 if (err != EGL11.EGL_CONTEXT_LOST) {
                     // we'll try again if it was context lost
                     mGlWanted = false;
@@ -3505,6 +3521,8 @@ public final class ViewRoot extends Handler implements ViewParent, ViewOpacityMa
     }
 
     private static native void nativeShowFPS(Canvas canvas, int durationMillis);
+
+    private static native void nativeFreeGlCaches();
 
     // inform skia to just abandon its texture cache IDs
     // doesn't call glDeleteTextures
