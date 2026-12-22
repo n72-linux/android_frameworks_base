@@ -31,13 +31,17 @@
 
 #include <sys/errno.h>
 #include <sys/resource.h>
+#include <sys/socket.h>
 #include <sys/types.h>
+#include <sys/un.h>
 #include <cutils/sched_policy.h>
 #include <dirent.h>
 #include <fcntl.h>
 #include <grp.h>
 #include <pwd.h>
 #include <signal.h>
+#include <stdint.h>
+#include <string.h>
 
 /* desktop Linux needs a little help with gettid() */
 #if defined(HAVE_GETTID) && !defined(HAVE_ANDROID_OS)
@@ -341,6 +345,38 @@ jint android_os_Process_getThreadPriority(JNIEnv* env, jobject clazz,
     return pri;
 }
 
+static void n72_notify_lmkd(jint pid, jint adj)
+{
+    static int s_lmkd_fd = -1;
+    static struct sockaddr_un s_lmkd_addr;
+    static bool s_addr_init = false;
+    struct {
+        int32_t pid;
+        int32_t adj;
+    } msg;
+
+    if (!s_addr_init) {
+        memset(&s_lmkd_addr, 0, sizeof(s_lmkd_addr));
+        s_lmkd_addr.sun_family = AF_UNIX;
+        strncpy(s_lmkd_addr.sun_path, "/dev/socket/n72_lmkd",
+                sizeof(s_lmkd_addr.sun_path) - 1);
+        s_addr_init = true;
+    }
+    if (s_lmkd_fd < 0) {
+        int fd = socket(AF_UNIX, SOCK_DGRAM, 0);
+        if (fd < 0) {
+            return;
+        }
+        fcntl(fd, F_SETFL, O_NONBLOCK);
+        fcntl(fd, F_SETFD, FD_CLOEXEC);
+        s_lmkd_fd = fd;
+    }
+    msg.pid = (int32_t)pid;
+    msg.adj = (int32_t)adj;
+    sendto(s_lmkd_fd, &msg, sizeof(msg), MSG_DONTWAIT | MSG_NOSIGNAL,
+           (struct sockaddr *)&s_lmkd_addr, sizeof(s_lmkd_addr));
+}
+
 jboolean android_os_Process_setOomAdj(JNIEnv* env, jobject clazz,
                                       jint pid, jint adj)
 {
@@ -354,6 +390,7 @@ jboolean android_os_Process_setOomAdj(JNIEnv* env, jobject clazz,
             write(fd, text, strlen(text));
             close(fd);
         }
+        n72_notify_lmkd(pid, adj);
         return true;
     }
 #endif
