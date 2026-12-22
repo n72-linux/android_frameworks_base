@@ -331,6 +331,8 @@ public final class ViewRoot extends Handler implements ViewParent, ViewOpacityMa
         return false;
     }
 
+    private static final ArrayList<EGLContext> sLiveEglContexts = new ArrayList<EGLContext>();
+
     private void initializeGL() {
         initializeGLInner();
         int err = mEgl.eglGetError();
@@ -380,8 +382,20 @@ public final class ViewRoot extends Handler implements ViewParent, ViewOpacityMa
         }
         final EGLConfig config = configs[0];
 
-        final EGLContext context = egl.eglCreateContext(eglDisplay, config,
-                EGL10.EGL_NO_CONTEXT, null);
+        EGLContext shareContext = EGL10.EGL_NO_CONTEXT;
+        synchronized (sLiveEglContexts) {
+            if (!sLiveEglContexts.isEmpty()) {
+                shareContext = sLiveEglContexts.get(0);
+            }
+        }
+        EGLContext context = egl.eglCreateContext(eglDisplay, config,
+                shareContext, null);
+        if ((context == null || context == EGL10.EGL_NO_CONTEXT)
+                && shareContext != EGL10.EGL_NO_CONTEXT) {
+            Log.w(TAG, "n72-hwui: shared eglCreateContext failed; retrying unshared");
+            context = egl.eglCreateContext(eglDisplay, config,
+                    EGL10.EGL_NO_CONTEXT, null);
+        }
         if (context == null || context == EGL10.EGL_NO_CONTEXT) {
             Log.w(TAG, "n72-hwui: eglCreateContext failed");
             return;
@@ -418,6 +432,11 @@ public final class ViewRoot extends Handler implements ViewParent, ViewOpacityMa
         mGL = gl;
         mGlCanvas = new Canvas(gl);
         mUseGL = true;
+        synchronized (sLiveEglContexts) {
+            if (!sLiveEglContexts.contains(context)) {
+                sLiveEglContexts.add(context);
+            }
+        }
         Log.i(TAG, "n72-hwui: GLES1.1 hardware UI enabled for "
                 + mWindowAttributes.getTitle() + " (alpha=" + alphaSize + ")");
     }
@@ -427,13 +446,22 @@ public final class ViewRoot extends Handler implements ViewParent, ViewOpacityMa
     }
 
     private void destroyGL(boolean contextLost) {
+        boolean dropShared;
+        synchronized (sLiveEglContexts) {
+            if (contextLost) {
+                sLiveEglContexts.clear();
+            } else if (mEglContext != null) {
+                sLiveEglContexts.remove(mEglContext);
+            }
+            dropShared = sLiveEglContexts.isEmpty();
+        }
         boolean freedCurrent = false;
         if (!contextLost && mEgl != null && mEglDisplay != null
                 && mEglDisplay != EGL10.EGL_NO_DISPLAY
                 && mEglContext != null && mEglContext != EGL10.EGL_NO_CONTEXT
                 && mEglSurface != null && mEglSurface != EGL10.EGL_NO_SURFACE) {
             if (mEgl.eglMakeCurrent(mEglDisplay, mEglSurface, mEglSurface, mEglContext)) {
-                nativeFreeGlCaches();
+                nativeFreeGlCaches(dropShared);
                 freedCurrent = true;
             }
         }
@@ -3522,7 +3550,7 @@ public final class ViewRoot extends Handler implements ViewParent, ViewOpacityMa
 
     private static native void nativeShowFPS(Canvas canvas, int durationMillis);
 
-    private static native void nativeFreeGlCaches();
+    private static native void nativeFreeGlCaches(boolean dropShared);
 
     // inform skia to just abandon its texture cache IDs
     // doesn't call glDeleteTextures

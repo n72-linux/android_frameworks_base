@@ -77,8 +77,8 @@ static void android_view_ViewRoot_showFPS(JNIEnv* env, jobject, jobject jcanvas,
     canvas->restore();
 }
 
-static void android_view_ViewRoot_freeGlCaches(JNIEnv* env, jobject) {
-    n72_hwui_free_caches();
+static void android_view_ViewRoot_freeGlCaches(JNIEnv* env, jobject, jboolean dropShared) {
+    n72_hwui_free_context(dropShared ? 1 : 0);
 }
 
 static void android_view_ViewRoot_abandonGlCaches(JNIEnv* env, jobject) {
@@ -94,7 +94,7 @@ const char* const kClassPathName = "android/view/ViewRoot";
 static JNINativeMethod gMethods[] = {
     {   "nativeShowFPS", "(Landroid/graphics/Canvas;I)V",
                                         (void*)android_view_ViewRoot_showFPS },
-    {   "nativeFreeGlCaches", "()V",
+    {   "nativeFreeGlCaches", "(Z)V",
                                 (void*)android_view_ViewRoot_freeGlCaches },
     {   "nativeAbandonGlCaches", "()V", 
                                 (void*)android_view_ViewRoot_abandonGlCaches }
